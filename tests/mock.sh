@@ -30,7 +30,7 @@ fi
 
 got="$(cd "$out" 2>/dev/null && ls | LC_ALL=C sort | tr '\n' ' ')"
 expect_same "exports exactly the folder's file-shaped entries plus the env file" \
-    "credentials-k8s-stg.env kubeconfig-k8s-stg talos-secrets-k8s-stg talosconfig-k8s-stg " "$got"
+    "dvls-composed.env kubeconfig-k8s-stg talos-secrets-k8s-stg talosconfig-k8s-stg " "$got"
 
 expect_same "document bytes survive verbatim" \
     "$(printf 'apiVersion: v1\nkind: Config\nclusters: []\n')" \
@@ -61,7 +61,7 @@ note "document bytes came from the attachment endpoints, not /api/connections/{i
 
 # ---- the composed env file ------------------------------------------------
 
-env_body="$(cat "$out/credentials-k8s-stg.env")"
+env_body="$(cat "$out/dvls-composed.env")"
 
 expect_contains "single-valued subtype gives a bare variable" \
     "$env_body" "export HETZNER_PROJECT_TOKEN='hcloud-token-value'"
@@ -76,11 +76,11 @@ expect_contains "multi-field subtype suffixes each field (key)" \
 
 # A value with a backtick or $ in it, sourced unquoted, is code execution as
 # whoever ran the script.
-sourced="$(set -a; . "$out/credentials-k8s-stg.env"; printf '%s' "$S3_API_KEY")"
+sourced="$(set -a; . "$out/dvls-composed.env"; printf '%s' "$S3_API_KEY")"
 expect_same "the file survives being sourced by bash" \
     's3cr3t/value+with=chars' "$sourced"
 
-mode="$(stat -c '%a' "$out/credentials-k8s-stg.env")"
+mode="$(stat -c '%a' "$out/dvls-composed.env")"
 expect_same "secrets are created 0600, not chmod'd afterwards" "600" "$mode"
 
 badmode=""
@@ -95,7 +95,7 @@ expect_same "every exported file is 0600, attachments included" "" "$badmode"
 # one byte short of what the vault holds — silently, forever, and no checksum
 # against the vault will ever match again.
 want_pem="$(printf -- '-----BEGIN KEY-----\nabcdef\n-----END KEY-----\n' | sha256sum | cut -d' ' -f1)"
-got_pem="$(set -a; . "$out/credentials-k8s-stg.env"; printf '%s' "$PEM_KEY_PRIVATE_KEY" | sha256sum | cut -d' ' -f1)"
+got_pem="$(set -a; . "$out/dvls-composed.env"; printf '%s' "$PEM_KEY_PRIVATE_KEY" | sha256sum | cut -d' ' -f1)"
 expect_same "a secret's trailing newline survives export and sourcing" "$want_pem" "$got_pem"
 
 # An entry whose name starts with a digit yields an illegal shell identifier.
@@ -103,7 +103,7 @@ expect_same "a secret's trailing newline survives export and sourcing" "$want_pe
 # is silently missing — not just that one.
 expect_contains "a name starting with a digit gets a legal identifier" \
     "$env_body" "export _2FA_TOKEN='otp-seed-value'"
-if ( set -e; set -a; . "$out/credentials-k8s-stg.env" ) 2>"$TMPDIR_T/src.err"; then
+if ( set -e; set -a; . "$out/dvls-composed.env" ) 2>"$TMPDIR_T/src.err"; then
     pass "the composed file sources without error"
 else
     fail "the composed file sources without error"
@@ -119,7 +119,7 @@ fi
 u8="$TMPDIR_T/utf8"
 "$DX" k8s-utf8 "$u8" >/dev/null 2>&1
 expect_contains "a non-ASCII entry name keeps its byte-derived variable name" \
-    "$(cat "$u8/credentials-k8s-utf8.env" 2>/dev/null)" "export B__CHER_TOKEN='umlaut-secret'"
+    "$(cat "$u8/dvls-composed.env" 2>/dev/null)" "export B__CHER_TOKEN='umlaut-secret'"
 
 # ---- the naming rule, by value --------------------------------------------
 # A golden table rather than a comparison against some other implementation:
@@ -138,7 +138,7 @@ expect_contains "a non-ASCII entry name keeps its byte-derived variable name" \
 # argument.
 nm="$TMPDIR_T/naming"
 "$DX" k8s-naming "$nm" >/dev/null 2>&1
-nm_body="$(cat "$nm/credentials-k8s-naming.env" 2>/dev/null)"
+nm_body="$(cat "$nm/dvls-composed.env" 2>/dev/null)"
 while IFS='|' read -r label want; do
     [ -n "$label" ] || continue
     expect_contains "naming: $label" "$nm_body" "$want"
@@ -198,13 +198,18 @@ expect_same "uploaded bytes match the file" \
 # document would create a flattened second copy that External Secrets cannot
 # see and nobody rotates. It is also the normal contents of an export
 # directory, and the documented round trip is "export here, import the same
-# directory" — so it is SKIPPED, with the reason, not fatal. Failing on it
-# aborted mid-flight, after files sorting earlier had already been uploaded.
-cp "$out/credentials-k8s-stg.env" "$up/"
+# directory" — so it is SKIPPED, not fatal. Failing on it aborted mid-flight,
+# after files sorting earlier had already been uploaded.
+#
+# TWO layers keep it out, and both are checked. Normally the name simply does
+# not match the -<cluster> filter, so it is never even a candidate. Under
+# -as-is, where the caller asks for EVERY file, the explicit guard in the
+# client is the only thing left — so that is where the reason is printed.
+cp "$out/dvls-composed.env" "$up/"
 printf 'sorts-before-credentials\n' > "$up/argocd-token-k8s-stg"
 if envout="$("$DX" -import k8s-stg "$up" 2>&1)"; then
-    expect_contains "the generated env file is skipped, with the reason" \
-        "$envout" "skipping credentials-k8s-stg.env"
+    expect_same "the generated env file is not a candidate for its cluster" "0" \
+        "$(printf '%s\n' "$envout" | grep -c 'dvls-composed.env' || true)"
     expect_contains "the rest of the directory still uploads" "$envout" "argocd-token-k8s-stg"
 else
     fail "an export directory containing the env file can be imported"
@@ -212,7 +217,23 @@ else
 fi
 expect_same "the skipped env file was never uploaded" "0" \
     "$(curl -sS "$MOCK_URL/_test/uploads/attachment-new" | grep -c 'Generated by dvls-cli' || true)"
-rm -f "$up/credentials-k8s-stg.env" "$up/argocd-token-k8s-stg"
+
+# -as-is: the name filter no longer protects it, so the client's own guard must.
+asis="$TMPDIR_T/asis"; mkdir -p "$asis"
+cp "$out/dvls-composed.env" "$asis/"
+printf 'plain-document\n' > "$asis/some-other-file"
+if envout="$("$DX" -import -as-is k8s-stg "$asis" 2>&1)"; then
+    expect_contains "under -as-is the env file is skipped, with the reason" \
+        "$envout" "skipping dvls-composed.env"
+    expect_contains "under -as-is the rest still uploads" "$envout" "some-other-file"
+else
+    fail "an -as-is import of a directory containing the env file must not abort"
+    printf '%s\n' "$envout" | sed 's/^/      /'
+fi
+expect_same "the env file was never uploaded under -as-is either" "0" \
+    "$(curl -sS "$MOCK_URL/_test/uploads/attachment-new" | grep -c 'Generated by dvls-cli' || true)"
+rm -rf "$asis"
+rm -f "$up/dvls-composed.env" "$up/argocd-token-k8s-stg"
 
 # An empty file is never a secret. Uploading one replaces the vault's copy
 # with nothing and PASSES verification, because empty matches empty — which is

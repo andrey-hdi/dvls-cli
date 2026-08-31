@@ -102,7 +102,7 @@ expect_contains "oracle reports go-dvls's own field name for an ApiKey id" \
 
 # Same value, reached independently: the oracle through ToCredentialMap, and
 # dvls-cli through its own reading of the entry JSON.
-dx_value="$(set -a; . "$TMPDIR_T/out/credentials-k8s-stg.env"; printf '%s' "$S3_API_KEY")"
+dx_value="$(set -a; . "$TMPDIR_T/out/dvls-composed.env"; printf '%s' "$S3_API_KEY")"
 oracle_value="$(awk -F'\t' '$1=="cred" && $2=="s3" && $3=="api-key" {print $4}' "$TMPDIR_T/oracle-read.txt")"
 expect_same "both clients read the same secret out of the same entry" \
     "$oracle_value" "$dx_value"

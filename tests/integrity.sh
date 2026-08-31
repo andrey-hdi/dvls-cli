@@ -139,7 +139,7 @@ done
 for f in "$KUBE" "$TALOS" "$BLOB"; do
   same "$f round trips" "$(h "$S/g1/$f")" "$(h "$S/out1/$f" 2>/dev/null)"
 done
-envfile="$S/out1/credentials-$CLUSTER.env"
+envfile="$S/out1/dvls-composed.env"
 if [ -f "$envfile" ] && grep -q "^export $CREDVAR=" "$envfile"; then
     ( set -a; . "$envfile"; printf '%s' "${!CREDVAR}" > "$S/back1.txt" )
     same "credential survives source(1)" "$(h "$S/secret.txt")" "$(h "$S/back1.txt")"
@@ -204,7 +204,7 @@ for want in "$KUBE" "$TALOS" "$BLOB"; do
 done
 same "the credential entry appears exactly once" "1" \
      "$(printf '%s\n' "$listing" | awk -v w="\$$CREDVAR" '$NF==w' | wc -l)"
-for want in "$KUBE" "$TALOS" "$BLOB" "credentials-$CLUSTER.env"; do
+for want in "$KUBE" "$TALOS" "$BLOB" "dvls-composed.env"; do
   [ -f "$S/out2/$want" ] || bad "$want missing from the export"
 done
 ok "every file this run created was exported"

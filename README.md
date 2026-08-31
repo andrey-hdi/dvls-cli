@@ -59,10 +59,12 @@ printf '{"apiId":"…","apiKey":"…"}' \
 | `-description TEXT` | | description for an entry `-put` creates |
 
 **The set name** (`-cluster`, named for where this tool grew up) is what one
-run's files are collectively called. It names the composed
-`credentials-<name>.env`, and on `-import` it selects the files to upload —
-those suffixed `-<name>` — so a caller can point the tool at a working tree
-holding several environments' files and get the right ones picked. A caller
+run's files are collectively called. On `-import` it selects the files to
+upload — those suffixed `-<name>` — so a caller can point the tool at a
+working tree holding several environments' files and get the right ones
+picked. It does NOT name the composed export: that is always
+`dvls-composed.env`, fixed and set-independent, so it cannot collide with a
+name the caller uses for its own per-component files. A caller
 that stages exactly what it means to upload passes `-as-is` instead and the
 name only affects the env file.
 

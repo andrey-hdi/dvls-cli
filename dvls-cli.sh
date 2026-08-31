@@ -74,7 +74,7 @@ flags:
   -titles FILE      -import: TSV of "<filename>TAB<entry name>" naming the
                     entries created for those files. A name is permanent, so
                     the caller that knows what a file IS supplies it
-  -no-env           do not compose credentials-<cluster>.env
+  -no-env           do not compose dvls-composed.env
   -report-json      append one machine-readable outcome line to stderr:
                     {"ok":…,"reason":…} — branch on reason, not on message
   -description TEXT description for an entry -put creates
@@ -275,6 +275,12 @@ SERVER="${DVLS_SERVER_URL:-}"; VAULT="${DVLS_VAULT:-}"
 VAULT_ID="${DVLS_VAULT_ID:-}"; VAULT_ID_FROM="${DVLS_VAULT_ID:+DVLS_VAULT_ID}"
 API_KEY="${DVLS_API_KEY:-}"
 CA="${DVLS_CA_BUNDLE:-}";      MODE="export"
+# The name the composed export is written under. FIXED and cluster-independent
+# on purpose: it used to be credentials-<cluster>.env, which is also the shape
+# callers name their own per-component files in, so a consumer that split this
+# export per its own mapping table landed one of the results on top of the
+# input it was reading. This name is this client's, and nothing else claims it.
+readonly ENVFILE_NAME="dvls-composed.env"
 CLUSTER=""; NO_ENV=0; AS_IS=0; TITLES_FILE=""; declare -A TITLE_OF=(); POS=()
 PUT_DESCRIPTION="stored by dvls-cli.sh"
 
@@ -1399,7 +1405,7 @@ if [ "$MODE" = import ]; then
         # Secrets cannot see and nobody rotates. It is the normal contents of
         # an export directory, so it is skipped rather than fatal — the
         # documented round trip is export here, import the same directory.
-        if [ "$b" = "credentials-$CLUSTER.env" ]; then
+        if [ "$b" = "$ENVFILE_NAME" ]; then
             printf 'note: skipping %s — it is composed from this folder'"'"'s Credential entries; edit those in DVLS instead\n' "$b" >&2
             continue
         fi
@@ -1716,7 +1722,7 @@ for row in "${ENTRY_ROWS[@]}"; do
 done
 
 if [ -s "$TMPD/creds.jsonl" ]; then
-    envfile="credentials-$CLUSTER.env"
+    envfile="$ENVFILE_NAME"
     (umask 077; jq -rs "$JQ_LIB$JQ_COMPOSE" < "$TMPD/creds.jsonl" > "$TMPD/env.out") \
         || die local-io "cannot compose $envfile"
     # Line 1 is the count, or the error the composer wants reported verbatim.
