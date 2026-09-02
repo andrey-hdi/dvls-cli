@@ -571,15 +571,25 @@ sudo dnf install -y curl jq          # Fedora
 sudo apt install -y curl jq          # Debian/Ubuntu
 ```
 
-The test suite additionally wants `go` and `python3` — Go builds the mock
-server and the go-dvls oracle, python3 compares request traces. Those are
-development dependencies; running the tool needs neither.
+The test suite wants more than that — `python3` to compare request traces, and
+`go` to build the mock server and the go-dvls oracle — so it runs in a
+container and asks only for podman or docker. Those stay development
+dependencies of the *tests*: running the tool needs neither, and
+`tests/deps.sh` proves it by exporting a whole folder on a PATH that has
+neither on it. The container earns that claim too, since the stage the suite
+runs in has no Go in it.
+
+There is no non-container mode: with no engine installed, the run fails and
+says so rather than testing something other than what it reports.
 
 ## Testing
 
-`./tests/run-all.sh`. No DVLS instance is needed except by `realtest.sh`
-(read-only) and `integrity.sh` (writes), which skip themselves unless pointed
-at one:
+`./tests/run-all.sh`, which builds and runs everything in a container —
+podman or docker, whichever answers — so a machine with no Go still runs the
+whole suite, and one with no engine fails loudly instead of running something
+else. `./tests/docker.sh mock` picks a single suite. No DVLS instance is
+needed except by `realtest.sh` (read-only) and `integrity.sh` (writes), which
+skip themselves unless pointed at one:
 
 ```sh
 export DVLS_SERVER_URL_REAL=https://dvls.example.com
@@ -587,6 +597,11 @@ export DVLS_VAULT_REAL=MyVault
 export DVLS_FOLDER_REAL=secrets/app-prod        # realtest.sh: read-only
 export DVLS_INTEGRITY_FOLDER=secrets/cli-test   # integrity.sh: WRITES here
 ```
+
+Those variables reach the container too: they are forwarded by name, so no
+secret lands in the host's process table, and the bearer token is resolved on
+the host — an interactive `./dvls-cli.sh -login` session counts — since a
+container has neither a browser nor a token cache.
 
 Point `integrity.sh` at a scratch folder you are willing to litter: it leaves
 four `<stamp>-donotuse-itsatest-*` entries behind per run, since the tool has

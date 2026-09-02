@@ -1,0 +1,5 @@
+# The build context is the repo. Keep out what the image must not depend on:
+# .git (large, and nothing in the suite reads it) and any host-built binaries,
+# which the build stage produces itself for the right platform.
+.git
+oracle/bin

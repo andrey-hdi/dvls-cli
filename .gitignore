@@ -1,0 +1,3 @@
+# Built inside the test image (tests/Dockerfile), or by hand with Go for a
+# one-off suite run outside it. Platform-specific, and rebuilt in seconds.
+oracle/bin/

@@ -39,7 +39,10 @@ require_built() {
         [ -x "$b" ] || { echo "missing $b" >&2; missing=1; }
     done
     if [ "$missing" = 1 ]; then
-        echo "build the Go helpers first:  (cd $DX_DIR/oracle && go build -mod=vendor -o bin/ ./...)" >&2
+        echo "the suite runs in a container, which builds them:" >&2
+        echo "  $DX_DIR/tests/docker.sh $(basename "$0" .sh)" >&2
+        echo "or, to run this suite here, build them yourself with Go:" >&2
+        echo "  (cd $DX_DIR/oracle && go build -mod=vendor -o bin/ ./...)" >&2
         exit 1
     fi
 }

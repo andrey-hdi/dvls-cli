@@ -1,12 +1,27 @@
 # dvls-cli tests
 
-`./tests/run-all.sh` runs everything. Needs `curl`, `jq`, `go` and `python3`
-— Go builds the mock server and the go-dvls oracle, python3 diffs the request
-traces. No DVLS instance and no network are needed except by `realtest.sh`
-and `integrity.sh`, which skip themselves.
+`./tests/run-all.sh` runs everything, **in a container**. All it wants on the
+machine is podman or docker; the image builds the mock server and the go-dvls
+oracle in one stage and runs the suite in another, so nothing here depends on
+a Go toolchain being installed — see [How the container run
+works](#how-the-container-run-works) below.
+
+```sh
+./tests/run-all.sh              # everything
+./tests/run-all.sh --rebuild    # same, ignoring the layer cache
+./tests/docker.sh mock          # one suite; --shell for a shell in there
+```
+
+There is no non-container mode and no fallback to one. With no engine
+installed the run fails and says so: a harness that quietly ran somewhere
+other than it reported would be worse than one that stops.
+
+No DVLS instance and no network are needed except by `realtest.sh` and
+`integrity.sh`, which skip themselves.
 
 | suite | what it proves | independent of this tool? |
 |---|---|---|
+| `deps.sh` | that the tool's stated dependencies are the real ones: a full export runs on a PATH holding nothing but `bash`, `curl`, `jq` and the file utilities — no Go, no python3, no awk — and produces byte-identical output; and that the preflight names *every* missing tool at once, with the package that carries it | no |
 | `mock.sh` | every feature end to end against `oracle/mockdvls`: export, the composed env file, `-list` staying value-free, `-no-env`, import including in-place update, a 1 MiB attachment, and the refusals — plus the traps the fixture sets (below) | no — the fixture is ours |
 | `oracle.sh` | that dvls-cli puts the **same requests on the wire** as Devolutions' own Go client, *for the calls where go-dvls is right* | partly — see the warning below |
 | `realtest.sh` | a real instance, read-only: authentication, TLS, and what the v1 listing actually returns | **yes** — real server |
@@ -146,6 +161,66 @@ one of them produced a plausible-looking secrets directory and **exit status
 
 **Whether `isPrivate: false` is honoured.** Upload a document, then read it
 back **as a second identity**. Same-identity reads prove nothing.
+
+## How the container run works
+
+Go compiles `oracle/mockdvls` and `oracle/refclient` and does nothing else
+here — neither the suite nor the tool needs it afterwards. A workstation with
+`bash`, `curl` and `jq` runs dvls-cli perfectly well and may have no Go at
+all, which is why the container is the default rather than an alternative.
+
+`run-all.sh` hands itself to `tests/docker.sh`, which is also callable
+directly when one suite or a shell is what you want:
+
+```sh
+./tests/docker.sh                 # build the helpers and run the whole suite
+./tests/docker.sh deps mock       # named suites, in order
+./tests/docker.sh --shell         # a shell in the test image
+./tests/docker.sh --rebuild       # ignore the layer cache
+```
+
+The image sets `DVLS_TESTS_CONTAINER=1`; that is what keeps `run-all.sh` from
+delegating a second time once it is inside.
+
+podman or docker, whichever answers `info` first — a machine with the docker
+CLI installed and no daemon running is common enough that picking by
+`command -v` alone gives a much worse error. `CONTAINER_ENGINE=docker`
+overrides the choice, `DVLS_TEST_IMAGE` the tag.
+
+`tests/Dockerfile` is two stages, and the split is load bearing:
+
+- **build** — `golang:1.26`, `go build -mod=vendor` against the pinned
+  `oracle/vendor/`, so the oracle stays the revision somebody read and the
+  build needs no network of its own. `CGO_ENABLED=0`, so the binaries do not
+  depend on the runtime stage happening to share a libc with the builder.
+- **run** — plain Debian with `curl`, `jq`, `python3` and `ca-certificates`
+  added, and **no Go in it**. So a green containerised run is also evidence of
+  what `deps.sh` asserts. It runs as a non-root user with the checkout
+  root-owned and unwritable: a suite that needs to write inside the tree is a
+  suite that would litter somebody's working copy.
+
+Nothing is bind-mounted — the context is copied in at build time, so an edit
+means a rebuild, which the layer order keeps to about a second (`oracle/`
+changes rarely and is copied first; `tests/` and `dvls-cli.sh` last).
+
+The live suites work from in the container, which is where they now run by
+default. Their variables are forwarded
+**by name** (`--env VAR`, never `--env VAR=value`), so no secret reaches the
+host's process table. A container has no browser and no token cache, so it
+cannot do the interactive `-login` dance; it does not need to — the bearer is
+resolved on the host, through dvls-cli's own refresh, and forwarded:
+
+```sh
+export DVLS_SERVER_URL_REAL=https://gateway.hdi.at/dvls
+export DVLS_VAULT_REAL=DEVOPS
+export DVLS_FOLDER_REAL='k8s-secrets/cloud-dev'
+./dvls-cli.sh -login            # on the host, once — a browser is needed
+./tests/docker.sh
+```
+
+`DVLS_CA_BUNDLE` is forwarded as a *copy* mounted at `/ca/bundle.pem`, not as
+the file itself: relabelling something under `/etc/pki` for SELinux would
+outlive the test run.
 
 ## Running realtest
 
