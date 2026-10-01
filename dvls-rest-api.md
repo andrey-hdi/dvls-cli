@@ -170,9 +170,7 @@ PUT  /api/v1/vault/{vaultId}/entry/{entryId}     -> update in place
   entry reports its `path` as **itself** (`k8s-secrets\cloud-dev\hetzner`
   with `name: hetzner`), but *creating* one carries the **parent** in
   `path`. Mixing the two up creates a folder inside itself.
-- **Update = GET the entry, modify, PUT the whole body.** The server
-  replaces; merge semantics are the client's job — PUT with a sparse `data`
-  blanks every field it omits.
+- **Update = GET the entry, modify, PUT the whole body.** Within `data`, the server **keeps a field the PUT omits**; only a field sent explicitly as `""` or `null` is cleared. Measured 2026-09-30 on a `Credential/Default` entry (vault DEVOPS): starting from `username` + `password`, PUT `{"password": …}` left `username` unchanged, while PUT `{"username": "", "password": …}` and `{"username": null, …}` both cleared it. Other subtypes were not measured. This corrects an earlier note here claiming a sparse `data` blanks every field it omits. Consequence for go-dvls clients: its data structs tag every field `omitempty`, so an empty field is never sent and **a field cannot be cleared through go-dvls types**; the request has to carry the field explicitly (ESO's DVLS provider sends a struct without `omitempty` for that update).
 - POST creation is **not safely repeatable** (a retry after an ambiguous
   failure can duplicate); PUT is id-targeted and is.
 
