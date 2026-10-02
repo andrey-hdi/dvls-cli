@@ -285,6 +285,29 @@ var entries = []*entry{
 		Data: map[string]any{},
 	},
 	{
+		// Two entries in different subfolders of one tree that name the same
+		// variable — the real shape is a cluster folder where keycloak/ and
+		// vpp-infra/cnpg/ each hold a keycloak-db-password. Exporting the
+		// parent is ambiguous: refused by default, left out (and named) under
+		// -skip-duplicates, while the unambiguous neighbour still exports.
+		ID: "entry-dup-a", Name: "keycloak-db-password",
+		Path: `k8s-dup\keycloak`, Type: "Credential", SubType: "AccessCode",
+		Data:   map[string]any{},
+		secret: map[string]any{"password": "dup-value-one"},
+	},
+	{
+		ID: "entry-dup-b", Name: "keycloak-db-password",
+		Path: `k8s-dup\vpp-infra\cnpg`, Type: "Credential", SubType: "AccessCode",
+		Data:   map[string]any{},
+		secret: map[string]any{"password": "dup-value-two"},
+	},
+	{
+		ID: "entry-dup-unique", Name: "hetzner-project-token",
+		Path: `k8s-dup`, Type: "Credential", SubType: "AccessCode",
+		Data:   map[string]any{},
+		secret: map[string]any{"password": "dup-tree-token"},
+	},
+	{
 		// The decoy the unanchored server-side filter leaks.
 		ID: "entry-old", Name: "kubeconfig-k8s-stg-old",
 		Path: `k8s-stg-old`, Type: "Document", SubType: "Certificate",

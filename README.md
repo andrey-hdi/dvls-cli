@@ -55,6 +55,7 @@ printf '{"apiId":"…","apiKey":"…"}' \
 | `-as-is` | | `-import`: upload every file in `<dir>` under its own name |
 | `-titles FILE` | | `-import`: TSV of `<filename>⇥<entry name>` for entries it creates |
 | `-no-env` | | do not compose `credentials-<name>.env` |
+| `-skip-duplicates` | | leave a variable two entries both produce out of the env file, with a warning, instead of failing |
 | `-report-json` | | append one machine-readable outcome line to stderr |
 | `-description TEXT` | | description for an entry `-put` creates |
 
@@ -527,6 +528,13 @@ Export one **leaf** folder, not a parent. A real vault reuses entry names
 across sibling folders — three `ews-user` entries, one per environment — and
 exporting a parent that contains several is refused, naming both paths so the
 fix is obvious (a narrower `<folder>`, not a rename).
+
+When the parent is the only sensible unit — a caller that wants a few known
+variables out of a folder other people also keep entries in — pass
+`-skip-duplicates`. Each ambiguous variable is then left out entirely (picking
+one would be a guess), warned about on stderr, and named in the file itself on
+a `# skipped-duplicate⇥VAR⇥path⇥path…` comment line, so the caller can still
+refuse if it is a variable it needed.
 
 ## Shell traps this code was bitten by
 

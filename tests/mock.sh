@@ -177,6 +177,33 @@ got2="$(cd "$out2" && ls | LC_ALL=C sort | tr '\n' ' ')"
 expect_same "-no-env skips the env file and the per-entry secret reads" \
     "kubeconfig-k8s-stg talos-secrets-k8s-stg talosconfig-k8s-stg " "$got2"
 
+# ---- duplicate variables --------------------------------------------------
+# k8s-dup/keycloak and k8s-dup/vpp-infra/cnpg both produce KEYCLOAK_DB_PASSWORD.
+dupdef="$("$DX" -report-json k8s-dup "$TMPDIR_T/dup0" 2>&1 >/dev/null)"
+expect_same "a duplicate variable fails the export by default" "duplicate-variable" \
+    "$(printf '%s\n' "$dupdef" | tail -1 | jq -r .reason)"
+expect_contains "and the refusal points at the opt-out" "$dupdef" "-skip-duplicates"
+
+dupout="$TMPDIR_T/dup1"
+if duplog="$("$DX" -skip-duplicates k8s-dup "$dupout" 2>&1)"; then
+    pass "-skip-duplicates exports despite the duplicate"
+else
+    fail "-skip-duplicates exports despite the duplicate"
+    printf '%s\n' "$duplog" | sed 's/^/      /'
+fi
+dupenv="$(cat "$dupout/dvls-composed.env" 2>/dev/null)"
+expect_contains "the unambiguous neighbour still exports" "$dupenv" \
+    "export HETZNER_PROJECT_TOKEN='dup-tree-token'"
+expect_absent "neither duplicate value is guessed at (one)" "$dupenv" "dup-value-one"
+expect_absent "neither duplicate value is guessed at (two)" "$dupenv" "dup-value-two"
+expect_contains "the skipped variable is named in the file, with both paths" "$dupenv" \
+    "$(printf '# skipped-duplicate\tKEYCLOAK_DB_PASSWORD\tk8s-dup/keycloak\tk8s-dup/vpp-infra/cnpg')"
+expect_contains "and warned about on stderr" "$duplog" \
+    "warning: \$KEYCLOAK_DB_PASSWORD is produced by more than one entry"
+expect_absent "the warning carries no value" "$duplog" "dup-value-"
+expect_same "the file still sources, without the skipped variable" "dup-tree-token|unset" \
+    "$(env -i bash -c '. "$1"; printf "%s|%s" "$HETZNER_PROJECT_TOKEN" "${KEYCLOAK_DB_PASSWORD-unset}"' _ "$dupout/dvls-composed.env")"
+
 # ---- import ---------------------------------------------------------------
 
 up="$TMPDIR_T/up"
